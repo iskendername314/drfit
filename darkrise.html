@@ -403,6 +403,34 @@ const yaz = (k, v) => {
 };
 const PLAN_GUNLERI = ["Çərşənbə axşamı", "Cümə axşamı", "Şənbə"];
 const HEDEF = 3;
+
+// İstifadəçinin öz proqramı: həftənin hər günü üçün hərəkətlər və hədəf.
+// Ayrıca açarda saxlanılır, "idman_v9" qeydlərinə toxunmur.
+// { "Çərşənbə axşamı": [ { id, nov, novAd, hedef: "15+10+5", istirahet: 90 } ], ... }
+const PROQRAM = "proqram_v1";
+const ISTIRAHETLER = [30, 45, 60, 90, 120, 180]; // dəstlər arası dinlənmə, saniyə
+const ISTIRAHET_ESAS = 60;
+// "18:30" → dəqiqə; iki saat arasındakı fərq (gecə yarısını keçsə də)
+const deqiqe = s => {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(s || "");
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+};
+const muddetHesabla = (a, b) => {
+  const x = deqiqe(a),
+    y = deqiqe(b);
+  return x === null || y === null ? null : (y - x + 1440) % 1440;
+};
+const saatlarVar = l => muddetHesabla(l.basla, l.bitir) !== null;
+const muddetOf = l => saatlarVar(l) ? muddetHesabla(l.basla, l.bitir) : l.muddet || 0; // saat varsa ondan
+const HEFTE_GUNLERI = [1, 2, 3, 4, 5, 6, 0].map(i => GUN_ADLARI[i]); // bazar ertəsindən
+const proqramDuzdur = p => !!p && typeof p === "object" && !Array.isArray(p) && Object.keys(p).every(k => GUN_ADLARI.includes(k) && Array.isArray(p[k]));
+function loadProqram() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROQRAM));
+    if (proqramDuzdur(p)) return p;
+  } catch (e) {}
+  return {};
+}
 const GUN_INDEKSI = Object.fromEntries(GUNLER.map((g, i) => [g.tarix, i]));
 // Bazar ertəsindən başlayan həftələr
 const HEFTELER = (() => {
@@ -485,6 +513,10 @@ function App() {
   });
   const [gorunus, setGorunus] = React.useState(() => oxu("gorunus_v1") || "teqvim");
   const [D, setD] = React.useState(() => oxu("darkMode_v1") !== "false");
+  const [proqram, setProqram] = React.useState(loadProqram);
+  const [proqramAciq, setProqramAciq] = React.useState(false);
+  const [proqramGun, setProqramGun] = React.useState(() => GUN_ADLARI[new Date().getDay()]); // redaktədə seçilən gün
+  const [kartProqram, setKartProqram] = React.useState(null); // gün kartında göstərilən proqramın günü
   const panelRef = React.useRef(null);
   const fileRef = React.useRef(null);
   const c = D ? {
@@ -524,7 +556,11 @@ function App() {
     saveLogs(logs);
   }, [logs]);
   React.useEffect(() => {
+    yaz(PROQRAM, JSON.stringify(proqram));
+  }, [proqram]);
+  React.useEffect(() => {
     setBolme("mesq");
+    setKartProqram(null);
     if (selTarix && panelRef.current) panelRef.current.scrollIntoView({
       behavior: "smooth",
       block: "start"
@@ -593,6 +629,32 @@ function App() {
     }
     return null;
   };
+
+  // Ən yaxşı nəticə (cəm üzrə), həmin gündən əvvəlki günlər arasında
+  const rekord = (tarix, m) => {
+    const ad = mesqAdi(m);
+    if (!m.nov || ad === "Digər") return null;
+    let en = null;
+    for (let i = GUN_INDEKSI[tarix] - 1; i >= 0; i--) {
+      const l = logs[GUNLER[i].tarix];
+      (l && l.mesqler || []).forEach(y => {
+        const v = parseFloat(String(y.cemi || "").replace(",", "."));
+        if (mesqAdi(y) === ad && v > 0 && (!en || v > en.v)) en = {
+          v,
+          tarix: GUNLER[i].tarix
+        };
+      });
+    }
+    return en;
+  };
+  // Yazılan cəmi hədəfin cəmi ilə müqayisə
+  const hedefFerqi = m => {
+    if (!m.hedef || !m.cemi) return null;
+    const h = parseFloat(calcSum(m.hedef)),
+      v = parseFloat(String(m.cemi).replace(",", "."));
+    if (isNaN(h) || isNaN(v)) return null;
+    return Math.round((v - h) * 100) / 100;
+  };
   const addMesq = tarix => {
     const log = getLog(tarix);
     updateLog(tarix, {
@@ -617,7 +679,7 @@ function App() {
   };
   const updateMesq = (tarix, id, field, val) => {
     const log = getLog(tarix);
-    updateLog(tarix, avtoTamam({
+    const yeniLog = avtoTamam({
       ...log,
       mesqler: log.mesqler.map(m => {
         if (m.id !== id) return m;
@@ -626,13 +688,155 @@ function App() {
           [field]: val
         };
         if (field === "tekrar") yeni.cemi = calcSum(val);
+        if (field === "nov" && yeni.hedef) delete yeni.hedef; // hədəf başqa hərəkətə aid idi
         return yeni;
       })
+    });
+    // Təkrar yazılanda saat özü yazılır (başlama bir dəfə, bitmə hər dəfə)
+    updateLog(tarix, field === "tekrar" && /\d/.test(val) ? saatAvto(tarix, yeniLog, true) : yeniLog);
+  };
+
+  // Proqram: redaktə
+  const gunProqrami = gun => proqram[gun] || [];
+  const proqramDeyis = (gun, list) => setProqram(prev => ({
+    ...prev,
+    [gun]: list
+  }));
+  const proqramaElaveEt = gun => proqramDeyis(gun, [...gunProqrami(gun), {
+    id: genId(),
+    nov: "",
+    novAd: "",
+    hedef: "",
+    istirahet: ISTIRAHET_ESAS
+  }]);
+  const proqramSetir = (gun, id, field, val) => proqramDeyis(gun, gunProqrami(gun).map(p => p.id === id ? {
+    ...p,
+    [field]: val
+  } : p));
+  const proqramdanSil = (gun, p) => {
+    if ((p.nov || p.hedef) && !confirm(`"${p.nov ? mesqAdi(p) : "Bu sətir"}" proqramdan silinsin?`)) return;
+    proqramDeyis(gun, gunProqrami(gun).filter(x => x.id !== p.id));
+  };
+  const proqramSurusdur = (gun, i, yon) => {
+    // yon: -1 yuxarı, +1 aşağı
+    const list = [...gunProqrami(gun)],
+      j = i + yon;
+    if (j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    proqramDeyis(gun, list);
+  };
+  const proqramiKocur = (gun, hara) => {
+    if (!hara || hara === gun) return;
+    if (gunProqrami(hara).some(p => p.nov) && !confirm(`${hara} günündəki proqram silinib yerinə ${gun} proqramı yazılsın?`)) return;
+    proqramDeyis(hara, gunProqrami(gun).map(p => ({
+      ...p,
+      id: genId()
+    })));
+    setProqramGun(hara);
+  };
+
+  // "Proqramım" pəncərəsi. Telefonun "geri" düyməsi tətbiqi yox, pəncərəni bağlasın.
+  const proqramiAc = gun => {
+    if (gun) setProqramGun(gun);
+    setProqramAciq(true);
+    try {
+      history.pushState({
+        proqram: 1
+      }, "");
+    } catch (e) {}
+  };
+  const proqramiBagla = () => {
+    if (history.state && history.state.proqram) history.back(); // popstate pəncərəni bağlayır
+    else setProqramAciq(false);
+  };
+  React.useEffect(() => {
+    const geri = () => setProqramAciq(false);
+    window.addEventListener("popstate", geri);
+    return () => window.removeEventListener("popstate", geri);
+  }, []);
+  // Proqram: gün kartında başlatmaq. Artıq əlavə olunmuş hərəkət ikinci dəfə əlavə olunmur.
+  const baslanmamis = (tarix, gun) => {
+    const adlar = (getLog(tarix).mesqler || []).map(mesqAdi);
+    return gunProqrami(gun).filter(p => p.nov && !adlar.includes(mesqAdi(p)));
+  };
+  const proqramiBaslat = (tarix, gun) => {
+    const log = getLog(tarix);
+    const yeni = baslanmamis(tarix, gun).map(p => ({
+      id: genId(),
+      nov: p.nov,
+      novAd: p.novAd || "",
+      tekrar: "",
+      cemi: "",
+      qeyd: "",
+      hedef: p.hedef || "",
+      istirahet: p.istirahet || ISTIRAHET_ESAS
     }));
+    updateLog(tarix, saatAvto(tarix, {
+      ...log,
+      mesqler: [...(log.mesqler || []), ...yeni]
+    }, false));
+  };
+
+  // Dinlənmə taymeri
+  const dinlen = sn => {
+    sesiHazirla();
+    setNow(new Date());
+    setRestEnd(Date.now() + sn * 1000);
+  };
+
+  // Başlama və bitmə saatı. İkisi də varsa, müddət özü hesablanır.
+  const indiSaat = () => {
+    const d = new Date();
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  const saatYaz = (tarix, field, val, elle) => {
+    const log = getLog(tarix);
+    const yeni = {
+      ...log,
+      [field]: val
+    };
+    if (!val) delete yeni[field];
+    if (elle) yeni.saatElle = true; // əl ilə düzəldilib: avtomatika artıq qarışmır
+    const m = muddetHesabla(yeni.basla, yeni.bitir);
+    if (m !== null) yeni.muddet = m;
+    updateLog(tarix, yeni);
+  };
+  const saatSifirla = tarix => {
+    if (!confirm("Başlama və bitmə saatı silinsin? Sonra saat yenə özü yazılacaq.")) return;
+    const yeni = {
+      ...getLog(tarix)
+    };
+    if (saatlarVar(yeni)) yeni.muddet = 0; // dəqiqə saatlardan gəlirdi
+    delete yeni.basla;
+    delete yeni.bitir;
+    delete yeni.saatElle;
+    updateLog(tarix, yeni);
+  };
+  // Avtomatik saat: yalnız bu günün kartında və saat əl ilə düzəldilməyibsə.
+  // İlk hərəkət başlama saatını yazır, hər yeni təkrar bitmə saatını yeniləyir.
+  const saatAvto = (tarix, log, bitirde) => {
+    const d = new Date();
+    if (tarix !== `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}` || log.saatElle) return log;
+    const t = indiSaat(),
+      yeni = {
+        ...log
+      };
+    if (!yeni.basla) yeni.basla = t;
+    if (bitirde) yeni.bitir = t;
+    const m = muddetHesabla(yeni.basla, yeni.bitir);
+    if (m !== null) yeni.muddet = m;
+    return yeni;
   };
   const handleBackup = () => {
     const ad = `idman_yedek_${bugunTarix}.json`;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(logs, null, 2)], {
+    // Yeni format: qeydlər + proqram. Köhnə format (yalnız qeydlər) bərpada yenə qəbul olunur.
+    const yedek = {
+      tip: "idman_yedek",
+      versiya: 2,
+      qeydler: logs,
+      proqram
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(yedek, null, 2)], {
       type: "application/json"
     }));
     const a = document.createElement("a");
@@ -654,10 +858,18 @@ function App() {
     reader.onload = () => {
       try {
         const data = JSON.parse(duzelt(reader.result));
-        if (!idmanYedeyidir(data)) throw new Error();
-        if (!confirm("Yedəkdəki məlumatlar hazırkıların yerinə yazılacaq. Davam edim?")) return;
-        setLogs(data);
-        saveLogs(data);
+        let qeydler = data,
+          yeniProqram = null;
+        if (data && data.tip === "idman_yedek") {
+          qeydler = data.qeydler;
+          yeniProqram = data.proqram;
+          const bos = !!qeydler && typeof qeydler === "object" && !Array.isArray(qeydler) && Object.keys(qeydler).length === 0;
+          if (!(idmanYedeyidir(qeydler) || bos) || !proqramDuzdur(yeniProqram)) throw new Error();
+        } else if (!idmanYedeyidir(data)) throw new Error();
+        if (!confirm(yeniProqram ? "Yedəkdəki qeydlər və proqram hazırkıların yerinə yazılacaq. Davam edim?" : "Yedəkdəki məlumatlar hazırkıların yerinə yazılacaq. Davam edim?")) return;
+        setLogs(qeydler);
+        saveLogs(qeydler);
+        if (yeniProqram) setProqram(yeniProqram);
         alert("✅ Məlumatlar bərpa olundu");
       } catch (err) {
         alert("Bu, idman yedəyi deyil. Qeydlərinə toxunulmadı.");
@@ -666,6 +878,7 @@ function App() {
     reader.readAsText(file);
     e.target.value = "";
   };
+  const saatMetni = l => l.basla ? l.basla + (l.bitir ? "–" + l.bitir : "") : "";
   const handleExport = () => {
     const idmanDays = GUNLER.filter(g => getLog(g.tarix).done);
     const noteDays = GUNLER.filter(g => !getLog(g.tarix).done && qeydVar(getLog(g.tarix)));
@@ -687,9 +900,9 @@ function App() {
     let text = "📊 İDMAN HESABATI\n" + "=".repeat(30) + "\n";
     idmanDays.forEach(g => {
       const l = getLog(g.tarix);
-      text += `\n📅 ${g.tarix} — ${g.gun} (${l.muddet || 0} dəq)\n`;
+      text += `\n📅 ${g.tarix} — ${g.gun}${saatMetni(l) ? " · " + saatMetni(l) : ""} (${muddetOf(l)} dəq)\n`;
       (l.mesqler || []).forEach(m => {
-        text += `  • ${mesqAdi(m)}: ${m.tekrar || ""} → ${m.cemi || ""} ${m.qeyd ? "(" + m.qeyd + ")" : ""}\n`;
+        text += `  • ${mesqAdi(m)}: ${m.tekrar || ""} → ${m.cemi || ""}${m.hedef ? " [hədəf: " + m.hedef + "]" : ""} ${m.qeyd ? "(" + m.qeyd + ")" : ""}\n`;
       });
       const q = qiymet(l, "     "),
         gn = gunluk(l, "     ");
@@ -799,6 +1012,135 @@ function App() {
       lineHeight: 1.6
     }
   });
+  const hereketSec = (val, onChange) => /*#__PURE__*/React.createElement("select", {
+    value: val,
+    onChange: e => onChange(e.target.value),
+    style: {
+      ...field,
+      flex: 1
+    }
+  }, /*#__PURE__*/React.createElement("option", {
+    value: "",
+    disabled: true
+  }, "Hərəkət seç..."), /*#__PURE__*/React.createElement("optgroup", {
+    label: "🤸 Kalistenika"
+  }, KALISTENIKA.map((x, i) => /*#__PURE__*/React.createElement("option", {
+    key: x,
+    value: x
+  }, i + 1, ". ", x))), /*#__PURE__*/React.createElement("optgroup", {
+    label: "🎗️ Direnc bandı"
+  }, BAND.map((x, i) => /*#__PURE__*/React.createElement("option", {
+    key: x,
+    value: x
+  }, i + 5, ". ", x))), /*#__PURE__*/React.createElement("optgroup", {
+    label: "Digər hərəkətlər"
+  }, DIGER_MESQLER.map(x => /*#__PURE__*/React.createElement("option", {
+    key: x,
+    value: x
+  }, x))));
+  const doluGunler = HEFTE_GUNLERI.filter(g => gunProqrami(g).some(p => p.nov));
+
+  // Gün kartının Məşq bölməsinin başında: həmin günün proqramı
+  const proqramBloku = () => {
+    if (!doluGunler.length) return /*#__PURE__*/React.createElement("button", {
+      onClick: () => proqramiAc(selGun.gun),
+      style: {
+        ...chip(false),
+        width: "100%",
+        marginBottom: 10,
+        padding: "9px 0"
+      }
+    }, "🗓️ Proqram yaz");
+    const gun = kartProqram || selGun.gun;
+    const list = gunProqrami(gun).filter(p => p.nov);
+    const qalan = baslanmamis(selTarix, gun).length;
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        background: c.soft,
+        borderRadius: 12,
+        padding: 10,
+        marginBottom: 10
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        marginBottom: 8
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 13,
+        fontWeight: "bold"
+      }
+    }, "🗓️ Proqram: ", gun), /*#__PURE__*/React.createElement("button", {
+      onClick: () => proqramiAc(gun),
+      style: {
+        background: "none",
+        border: "none",
+        color: c.accent,
+        fontSize: 12,
+        cursor: "pointer",
+        fontFamily: "inherit"
+      }
+    }, "Dəyiş")), (doluGunler.length > 1 || !doluGunler.includes(selGun.gun)) && /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        gap: 4,
+        flexWrap: "wrap",
+        marginBottom: 8
+      }
+    }, doluGunler.map(g => /*#__PURE__*/React.createElement("button", {
+      key: g,
+      onClick: () => setKartProqram(g),
+      style: chip(g === gun, {
+        padding: "5px 9px",
+        fontSize: 11
+      })
+    }, HEFTE_QISA[HEFTE_GUNLERI.indexOf(g)]))), list.length ? /*#__PURE__*/React.createElement(React.Fragment, null, list.map(p => /*#__PURE__*/React.createElement("div", {
+      key: p.id,
+      style: {
+        display: "flex",
+        justifyContent: "space-between",
+        gap: 8,
+        fontSize: 12,
+        padding: "3px 0"
+      }
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        minWidth: 0,
+        overflow: "hidden",
+        textOverflow: "ellipsis",
+        whiteSpace: "nowrap"
+      }
+    }, mesqAdi(p)), /*#__PURE__*/React.createElement("span", {
+      style: {
+        whiteSpace: "nowrap"
+      }
+    }, /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: c.accent
+      }
+    }, p.hedef || "—"), /*#__PURE__*/React.createElement("span", {
+      style: {
+        color: c.muted
+      }
+    }, " · ", p.istirahet || ISTIRAHET_ESAS, "s")))), /*#__PURE__*/React.createElement("button", {
+      onClick: () => proqramiBaslat(selTarix, gun),
+      disabled: !qalan,
+      style: chip(!!qalan, {
+        width: "100%",
+        marginTop: 8,
+        padding: "9px 0",
+        cursor: qalan ? "pointer" : "default"
+      })
+    }, qalan ? "▶ Proqramı başlat" : "✓ Proqram əlavə olunub")) : /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 12,
+        color: c.muted
+      }
+    }, "Bu gün üçün proqram yazılmayıb. Yuxarıdan başqa günün proqramını seçə bilərsən."));
+  };
   return /*#__PURE__*/React.createElement("div", {
     style: {
       fontFamily: "system-ui, -apple-system, Arial, sans-serif",
@@ -1059,9 +1401,11 @@ function App() {
     type: "number",
     min: "0",
     max: "120",
-    value: selLog.muddet ? selLog.muddet : "",
+    value: muddetOf(selLog) || "",
     placeholder: "0",
     onFocus: e => e.target.select(),
+    readOnly: saatlarVar(selLog),
+    title: saatlarVar(selLog) ? "Saatlardan hesablanır" : "",
     onChange: e => updateLog(selTarix, {
       ...selLog,
       muddet: e.target.value === "" ? 0 : Number(e.target.value)
@@ -1069,14 +1413,104 @@ function App() {
     style: {
       ...field,
       width: 60,
-      textAlign: "center"
+      textAlign: "center",
+      opacity: saatlarVar(selLog) ? 0.85 : 1
     }
   }), /*#__PURE__*/React.createElement("span", {
     style: {
       color: c.muted,
       fontSize: 12
     }
-  }, "dəq")), /*#__PURE__*/React.createElement("div", {
+  }, "dəq")), !selLog.basla ? /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      alignItems: "center",
+      marginBottom: 10,
+      background: c.soft,
+      borderRadius: 10,
+      padding: "8px 10px"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      flex: 1,
+      fontSize: 12,
+      color: c.muted,
+      lineHeight: 1.4
+    }
+  }, "🕐 ", selTarix === bugunTarix ? "Saat özü yazılacaq: proqramı başladanda və ya ilk təkrarı yazanda." : "Bu gün üçün saat yazılmayıb."), /*#__PURE__*/React.createElement("button", {
+    onClick: () => saatYaz(selTarix, "basla", indiSaat()),
+    style: chip(true, {
+      whiteSpace: "nowrap"
+    })
+  }, "▶ İndi başla")) : /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6,
+      alignItems: "flex-end",
+      marginBottom: 10
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...label,
+      marginBottom: 3
+    }
+  }, "▶ Başladı"), /*#__PURE__*/React.createElement("input", {
+    type: "time",
+    value: selLog.basla,
+    onChange: e => saatYaz(selTarix, "basla", e.target.value, true),
+    style: {
+      ...field,
+      width: "100%",
+      padding: "7px 6px"
+    },
+    "aria-label": "Başlama saatı"
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1,
+      minWidth: 0
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...label,
+      marginBottom: 3
+    }
+  }, "⏹ Bitdi"), selLog.bitir ? /*#__PURE__*/React.createElement("input", {
+    type: "time",
+    value: selLog.bitir,
+    onChange: e => saatYaz(selTarix, "bitir", e.target.value, true),
+    style: {
+      ...field,
+      width: "100%",
+      padding: "7px 6px"
+    },
+    "aria-label": "Bitmə saatı"
+  }) : /*#__PURE__*/React.createElement("button", {
+    onClick: () => saatYaz(selTarix, "bitir", indiSaat(), true),
+    style: chip(true, {
+      width: "100%",
+      padding: "9px 0"
+    })
+  }, "⏹ Bitirdim")), selLog.bitir && !selLog.saatElle && /*#__PURE__*/React.createElement("button", {
+    onClick: () => saatYaz(selTarix, "bitir", indiSaat(), true),
+    style: chip(true, {
+      padding: "9px 10px"
+    }),
+    "aria-label": "Bitirdim",
+    title: "İndi bitirdim"
+  }, "⏹"), /*#__PURE__*/React.createElement("button", {
+    onClick: () => saatSifirla(selTarix),
+    style: chip(false, {
+      padding: "9px 10px"
+    }),
+    "aria-label": "Saatları sıfırla",
+    title: "Saatları sıfırla"
+  }, "↺")), /*#__PURE__*/React.createElement("div", {
     style: {
       display: "flex",
       gap: 4,
@@ -1098,8 +1532,12 @@ function App() {
       cursor: "pointer",
       fontFamily: "inherit"
     }
-  }, l, dolu ? " •" : ""))), bolme === "mesq" && /*#__PURE__*/React.createElement("div", null, (selLog.mesqler || []).map(m => {
+  }, l, dolu ? " •" : ""))), bolme === "mesq" && /*#__PURE__*/React.createElement("div", null, proqramBloku(), (selLog.mesqler || []).map(m => {
     const ev = evvelki(selTarix, m);
+    const rek = rekord(selTarix, m),
+      ferq = hedefFerqi(m);
+    const indiki = parseFloat(String(m.cemi || "").replace(",", "."));
+    const yeniRekord = !!rek && indiki > rek.v; // əvvəlki rekordu keçib
     return /*#__PURE__*/React.createElement("div", {
       key: m.id,
       style: {
@@ -1114,32 +1552,7 @@ function App() {
         gap: 6,
         marginBottom: 6
       }
-    }, /*#__PURE__*/React.createElement("select", {
-      value: m.nov,
-      onChange: e => updateMesq(selTarix, m.id, "nov", e.target.value),
-      style: {
-        ...field,
-        flex: 1
-      }
-    }, /*#__PURE__*/React.createElement("option", {
-      value: "",
-      disabled: true
-    }, "Hərəkət seç..."), /*#__PURE__*/React.createElement("optgroup", {
-      label: "🤸 Kalistenika"
-    }, KALISTENIKA.map((x, i) => /*#__PURE__*/React.createElement("option", {
-      key: x,
-      value: x
-    }, i + 1, ". ", x))), /*#__PURE__*/React.createElement("optgroup", {
-      label: "🎗️ Direnc bandı"
-    }, BAND.map((x, i) => /*#__PURE__*/React.createElement("option", {
-      key: x,
-      value: x
-    }, i + 5, ". ", x))), /*#__PURE__*/React.createElement("optgroup", {
-      label: "Digər hərəkətlər"
-    }, DIGER_MESQLER.map(x => /*#__PURE__*/React.createElement("option", {
-      key: x,
-      value: x
-    }, x)))), /*#__PURE__*/React.createElement("button", {
+    }, hereketSec(m.nov, v => updateMesq(selTarix, m.id, "nov", v)), /*#__PURE__*/React.createElement("button", {
       onClick: () => removeMesq(selTarix, m),
       style: chip(false, {
         color: c.danger
@@ -1147,29 +1560,80 @@ function App() {
     }, "✕")), m.nov === "Digər" && inp(m.novAd || "", v => updateMesq(selTarix, m.id, "novAd", v), "Məşq adı...", {
       width: "100%",
       marginBottom: 6
-    }), ev && /*#__PURE__*/React.createElement("div", {
+    }), m.hedef && /*#__PURE__*/React.createElement("div", {
       style: {
         fontSize: 11,
         color: c.muted,
-        marginBottom: 6
+        marginBottom: 4
+      }
+    }, "🎯 Hədəf: ", /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: c.plan
+      }
+    }, m.hedef), ferq !== null && /*#__PURE__*/React.createElement("b", {
+      style: {
+        marginLeft: 8,
+        color: ferq >= 0 ? c.doneText : c.danger
+      }
+    }, ferq === 0 ? "✅ hədəf" : ferq > 0 ? `⬆ +${ferq}` : `⬇ −${-ferq}`)), ev && /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 11,
+        color: c.muted,
+        marginBottom: 4
       }
     }, "↩ Əvvəlki (", ev.tarix, "): ", /*#__PURE__*/React.createElement("b", {
       style: {
         color: c.accent
       }
-    }, ev.text)), /*#__PURE__*/React.createElement("div", {
+    }, ev.text)), (rek || yeniRekord) && /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 11,
+        color: c.muted,
+        marginBottom: 6
+      }
+    }, rek && /*#__PURE__*/React.createElement(React.Fragment, null, "🏆 Rekord: ", /*#__PURE__*/React.createElement("b", {
+      style: {
+        color: c.text
+      }
+    }, rek.v), " (", rek.tarix, ")"), yeniRekord && /*#__PURE__*/React.createElement("b", {
+      style: {
+        marginLeft: rek ? 8 : 0,
+        color: c.doneText
+      }
+    }, "🎉 Yeni rekord!")), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "flex",
         gap: 6,
         marginBottom: 6
       }
-    }, inp(m.tekrar, v => updateMesq(selTarix, m.id, "tekrar", v), "Təkrar (10+5 və ya 3x10)", {
-      flex: 2
+    }, inp(m.tekrar, v => updateMesq(selTarix, m.id, "tekrar", v), m.hedef ? `Hədəf: ${m.hedef}` : "Təkrar (10+5 və ya 3x10)", {
+      flex: 2,
+      width: 0
     }), inp(m.cemi, v => updateMesq(selTarix, m.id, "cemi", v), "Cəmi", {
-      flex: 1
-    })), inp(m.qeyd, v => updateMesq(selTarix, m.id, "qeyd", v), "Qeyd...", {
-      width: "100%"
-    }));
+      flex: 1,
+      width: 0
+    }), m.hedef && /*#__PURE__*/React.createElement("button", {
+      onClick: () => updateMesq(selTarix, m.id, "tekrar", m.hedef),
+      style: chip(m.tekrar === m.hedef, {
+        whiteSpace: "nowrap",
+        padding: "7px 9px"
+      }),
+      title: "Hədəf qədər etdim"
+    }, "✓ Hədəf")), /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        gap: 6
+      }
+    }, inp(m.qeyd, v => updateMesq(selTarix, m.id, "qeyd", v), "Qeyd...", {
+      flex: 1,
+      width: 0
+    }), m.nov && /*#__PURE__*/React.createElement("button", {
+      onClick: () => dinlen(m.istirahet || ISTIRAHET_ESAS),
+      style: chip(false, {
+        whiteSpace: "nowrap",
+        color: c.accent
+      })
+    }, "⏱️ ", m.istirahet || ISTIRAHET_ESAS, " san dinlən")));
   }), /*#__PURE__*/React.createElement("button", {
     onClick: () => addMesq(selTarix),
     style: {
@@ -1196,11 +1660,7 @@ function App() {
     }
   }, "⏱️ İstirahət:"), [60, 90, 120].map(sn => /*#__PURE__*/React.createElement("button", {
     key: sn,
-    onClick: () => {
-      sesiHazirla();
-      setNow(new Date());
-      setRestEnd(Date.now() + sn * 1000);
-    },
+    onClick: () => dinlen(sn),
     style: chip(false, {
       flex: 1
     })
@@ -1359,7 +1819,7 @@ function App() {
         fontSize: 11,
         marginTop: 2
       }
-    }, l.mesqler.map(mesqAdi).join(" · "), l.muddet ? ` · ${l.muddet} dəq` : "")), /*#__PURE__*/React.createElement("div", {
+    }, l.mesqler.map(mesqAdi).join(" · "), saatMetni(l) ? ` · 🕐 ${saatMetni(l)}` : "", muddetOf(l) ? ` · ${muddetOf(l)} dəq` : "")), /*#__PURE__*/React.createElement("div", {
       style: {
         color: c.muted
       }
@@ -1371,11 +1831,10 @@ function App() {
       gap: 8,
       marginTop: 14
     }
-  }, [[handleExport, copyStatus === "copied" ? "✅ Kopyalandı!" : "📋 Kloda paylaş"], [handleBackup, backupStatus === "done" ? "✅ Endirildi!" : "📥 Yedəklə"], [() => fileRef.current && fileRef.current.click(), "📤 Bərpa et"]].map(([fn, l], i) => /*#__PURE__*/React.createElement("button", {
+  }, [[() => proqramiAc(), "🗓️ Proqramım"], [handleExport, copyStatus === "copied" ? "✅ Kopyalandı!" : "📋 Kloda paylaş"], [handleBackup, backupStatus === "done" ? "✅ Endirildi!" : "📥 Yedəklə"], [() => fileRef.current && fileRef.current.click(), "📤 Bərpa et"]].map(([fn, l], i) => /*#__PURE__*/React.createElement("button", {
     key: i,
     onClick: fn,
     style: {
-      gridColumn: i === 0 ? "1 / -1" : "auto",
       ...box,
       color: c.text,
       padding: "12px 0",
@@ -1392,7 +1851,195 @@ function App() {
     style: {
       display: "none"
     }
-  })), restEnd && /*#__PURE__*/React.createElement("div", {
+  })), proqramAciq && /*#__PURE__*/React.createElement("div", {
+    style: {
+      position: "fixed",
+      inset: 0,
+      zIndex: 40,
+      background: c.bg,
+      overflowY: "auto",
+      padding: 12,
+      paddingBottom: restEnd ? 90 : 20
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      maxWidth: 480,
+      margin: "0 auto"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 6
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 18,
+      fontWeight: "bold"
+    }
+  }, "🗓️ Proqramım"), /*#__PURE__*/React.createElement("button", {
+    onClick: proqramiBagla,
+    style: {
+      background: "none",
+      border: "none",
+      color: c.muted,
+      fontSize: 24,
+      cursor: "pointer"
+    },
+    "aria-label": "Bağla"
+  }, "✕")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: c.muted,
+      fontSize: 12,
+      marginBottom: 10,
+      lineHeight: 1.5
+    }
+  }, "Hər gün üçün hərəkətləri və hədəfini yaz (məs. 15+10+5). Dəyişikliklər özü saxlanılır."), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "grid",
+      gridTemplateColumns: "repeat(7, 1fr)",
+      gap: 4,
+      marginBottom: 10
+    }
+  }, HEFTE_GUNLERI.map((g, i) => {
+    const say_ = gunProqrami(g).filter(p => p.nov).length;
+    return /*#__PURE__*/React.createElement("button", {
+      key: g,
+      onClick: () => setProqramGun(g),
+      title: g,
+      style: chip(proqramGun === g, {
+        padding: "7px 0",
+        lineHeight: 1.3,
+        border: PLAN_GUNLERI.includes(g) && proqramGun !== g ? `1px dashed ${c.plan}` : "none"
+      })
+    }, HEFTE_QISA[i], /*#__PURE__*/React.createElement("br", null), /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 10
+      }
+    }, say_ || "·"));
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      ...box,
+      padding: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: "bold",
+      fontSize: 14,
+      marginBottom: 10
+    }
+  }, proqramGun, PLAN_GUNLERI.includes(proqramGun) && /*#__PURE__*/React.createElement("span", {
+    style: {
+      color: c.plan,
+      fontWeight: "normal",
+      fontSize: 12
+    }
+  }, " · plan günü")), gunProqrami(proqramGun).length === 0 && /*#__PURE__*/React.createElement("div", {
+    style: {
+      color: c.muted,
+      fontSize: 12,
+      marginBottom: 10
+    }
+  }, "Hələ boşdur."), gunProqrami(proqramGun).map((p, i) => /*#__PURE__*/React.createElement("div", {
+    key: p.id,
+    style: {
+      border: `1px solid ${c.border}`,
+      borderRadius: 12,
+      padding: 10,
+      marginBottom: 8
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6,
+      marginBottom: 6,
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 2
+    }
+  }, [[-1, "▲", "Yuxarı"], [1, "▼", "Aşağı"]].map(([yon, ox, ad]) => {
+    const olar = yon < 0 ? i > 0 : i < gunProqrami(proqramGun).length - 1;
+    return /*#__PURE__*/React.createElement("button", {
+      key: yon,
+      onClick: () => proqramSurusdur(proqramGun, i, yon),
+      disabled: !olar,
+      "aria-label": ad,
+      style: chip(false, {
+        padding: "3px 9px",
+        fontSize: 11,
+        lineHeight: 1.2,
+        opacity: olar ? 1 : 0.3,
+        cursor: olar ? "pointer" : "default"
+      })
+    }, ox);
+  })), hereketSec(p.nov, v => proqramSetir(proqramGun, p.id, "nov", v)), /*#__PURE__*/React.createElement("button", {
+    onClick: () => proqramdanSil(proqramGun, p),
+    style: chip(false, {
+      color: c.danger
+    })
+  }, "✕")), p.nov === "Digər" && inp(p.novAd || "", v => proqramSetir(proqramGun, p.id, "novAd", v), "Məşq adı...", {
+    width: "100%",
+    marginBottom: 6
+  }), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6
+    }
+  }, inp(p.hedef || "", v => proqramSetir(proqramGun, p.id, "hedef", v), "Hədəf (məs. 15+10+5)", {
+    flex: 1,
+    width: 0
+  }), /*#__PURE__*/React.createElement("select", {
+    value: p.istirahet || ISTIRAHET_ESAS,
+    onChange: e => proqramSetir(proqramGun, p.id, "istirahet", Number(e.target.value)),
+    style: {
+      ...field,
+      flex: "none"
+    },
+    "aria-label": "Dəstlər arası dinlənmə"
+  }, ISTIRAHETLER.map(sn => /*#__PURE__*/React.createElement("option", {
+    key: sn,
+    value: sn
+  }, "⏱️ ", sn, " san")))))), /*#__PURE__*/React.createElement("button", {
+    onClick: () => proqramaElaveEt(proqramGun),
+    style: {
+      width: "100%",
+      background: "none",
+      border: `1px dashed ${c.accent}`,
+      color: c.accent,
+      borderRadius: 10,
+      padding: 10,
+      fontSize: 13,
+      cursor: "pointer"
+    }
+  }, "+ Hərəkət əlavə et"), gunProqrami(proqramGun).some(p => p.nov) && /*#__PURE__*/React.createElement("select", {
+    value: "",
+    onChange: e => proqramiKocur(proqramGun, e.target.value),
+    style: {
+      ...field,
+      width: "100%",
+      marginTop: 8,
+      color: c.muted
+    },
+    "aria-label": "Proqramı başqa günə köçür"
+  }, /*#__PURE__*/React.createElement("option", {
+    value: ""
+  }, "📋 Bu proqramı başqa günə köçür..."), HEFTE_GUNLERI.filter(g => g !== proqramGun).map(g => /*#__PURE__*/React.createElement("option", {
+    key: g,
+    value: g
+  }, "→ ", g, gunProqrami(g).some(p => p.nov) ? " (proqramı var)" : "")))), /*#__PURE__*/React.createElement("button", {
+    onClick: proqramiBagla,
+    style: chip(true, {
+      width: "100%",
+      marginTop: 12,
+      padding: "11px 0",
+      fontSize: 14
+    })
+  }, "Hazırdır"))), restEnd && /*#__PURE__*/React.createElement("div", {
     style: {
       position: "fixed",
       left: "50%",
