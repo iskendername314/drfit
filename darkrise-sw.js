@@ -1,5 +1,6 @@
-// darkrise.html internetsiz açılsın deyə. İnternet varsa həmişə təzə versiya götürülür.
-// Saytdan boş və ya yarımçıq səhifə gəlsə, saxlanmır: yaddaşdakı son yaxşı nüsxə açılır.
+// darkrise.html həmişə dərhal telefondakı nüsxədən açılır (internet olsa da, olmasa da).
+// İnternet varsa, arxa planda təzə versiya yüklənir və növbəti açılışda görünür.
+// Saytdan boş və ya yarımçıq səhifə gəlsə, saxlanmır: yaddaşdakı son yaxşı nüsxə qalır.
 const ANBAR = "darkrise-v2";
 const yaxsidir = r => r && r.ok
   ? r.clone().text().then(t => t.length > 5000 && t.includes("</html>")).catch(() => false)
@@ -16,8 +17,12 @@ self.addEventListener("activate", e => e.waitUntil(
 ));
 self.addEventListener("fetch", e => {
   if (e.request.mode !== "navigate") return;
-  e.respondWith(fetch(e.request).then(r => yaxsidir(r).then(ok => {
-    if (ok) { const k = r.clone(); caches.open(ANBAR).then(c => c.put("darkrise.html", k)); return r; }
-    return caches.match("darkrise.html").then(k => k || r);
-  })).catch(() => caches.match("darkrise.html")));
+  const tezele = () => fetch(e.request, { cache: "no-cache" }).then(r => yaxsidir(r).then(ok => {
+    if (!ok) return r;
+    const k = r.clone();
+    return caches.open(ANBAR).then(c => c.put("darkrise.html", k)).then(() => r);
+  }));
+  const yeni = tezele();
+  e.respondWith(caches.match("darkrise.html").then(k => k || yeni));
+  e.waitUntil(yeni.catch(() => {}));
 });
