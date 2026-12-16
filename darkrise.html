@@ -450,7 +450,9 @@ const HEFTELER = (() => {
 const ENERJI = [["1", "😩"], ["2", "😕"], ["3", "😐"], ["4", "😊"], ["5", "🔥"]];
 const RUH = [["😴", "Yorğun"], ["😐", "Orta"], ["🙂", "Yaxşı"], ["😄", "Əla"], ["🔥", "Möhtəşəm"]];
 const AGRI = [["✅", "Yoxdur"], ["⚠️", "Az"], ["🔴", "Çox"]];
-const qeydVar = l => !!(l.gunluk || l.enerji || l.ruhhal || l.agri || l.gunEnerji || l.gunRuhhal || l.idmanQeyd);
+const CETIN = [["🙂", "Asan"], ["👌", "Normal"], ["🥵", "Çox çətin"]];
+const AGRI_YER = [["ciyin", "Çiyin"], ["dirsek", "Dirsək"], ["bilek", "Bilək"], ["bel", "Bel"], ["diz", "Diz"], ["ezele", "Sadəcə əzələ yorğunluğu"]];
+const qeydVar = l => !!(l.gunluk || l.enerji || l.ruhhal || l.agri || l.gunEnerji || l.gunRuhhal || l.idmanQeyd || l.cetin);
 const mesqAdi = m => m.nov === "Digər" ? m.novAd || "Digər" : m.nov || "Seçilməyib";
 
 // Təkrarı yazılmış hərəkət (yeriş xaric) günü özü "Tamamlandı" edir.
@@ -597,6 +599,19 @@ const HAZIR = [
   izah: "Əsas hərəkətlər, sonda qarın.",
   sonda: "turnik 5+5+4, dips 7+6+6, plank 45+45 saniyə",
   mer: cedvel([N_TURNIK, N_DIPS, N_SINAV, N_AYAQ, N_PLANK], [["3+3+2", "4+3+3", "12+10+6", "8+8+6", "30+20"], ["4+3+3", "5+4+3", "15+10+8", "10+10+8", "30+30"], ["5+4+3", "6+5+4", "15+12+10", "12+12+10", "40+35"], ["5+5+4", "7+6+6", "18+15+12", "15+12+12", "45+45"]])
+}, {
+  id: "dsade",
+  ad: "Kalistenika: turniksiz",
+  q: "Kalistenika",
+  sev: "Asan",
+  lazim: "dips aləti",
+  tip: "dest",
+  ist: 90,
+  kec: 2,
+  hg: 3,
+  izah: "Turniki olmayanlar üçün bütün bədən. Bel üçün dips alətinin altında maili çəkmə var.",
+  sonda: "dips 12+10+10, şınav 25+20+15, squat 25+20+20",
+  mer: cedvel([N_DIPS, N_SINAV, "Maili çəkmə (row)", N_SQUAT], [["4+3+3", "12+10+6", "8+6+6", "10+10+10"], ["5+4+3", "15+12+8", "10+8+8", "15+12+10"], ["6+5+4", "15+15+10", "12+10+8", "15+15+15"], ["8+6+6", "18+15+12", "12+12+10", "20+15+15"], ["10+8+8", "20+15+15", "15+12+12", "20+20+20"], ["12+10+10", "25+20+15", "15+15+12", "25+20+20"]])
 }, {
   id: "qisa",
   ad: "Kalistenika: 12 dəqiqə",
@@ -1355,6 +1370,60 @@ function yungulMer(p, i) {
     })
   };
 }
+
+// ---- İstifadəçi haqqında: alətlər, güc, məqsəd (təklif buna görə seçilir) ----
+// { alet: { turnik, dips, lent, stul }, turnik: 0-3, dips: 0-3, sinav: 0-2, hedef, vaxt }. alet yoxdursa, sual keçilib.
+const PROFIL = "profil_v1";
+const ALETLER = [["turnik", "Turnik"], ["dips", "Dips aləti"], ["lent", "Rezin lent"], ["stul", "Möhkəm stul"]];
+const GUC = {
+  turnik: ["0–2", "3–5", "6–9", "10+"],
+  dips: ["0–3", "4–7", "8–11", "12+"],
+  sinav: ["0–9", "10–19", "20+"]
+};
+const HEDEFLER = [["umumi", "💪 Ümumi güclənmək"], ["ezele", "🏋️ Əzələ böyütmək"], ["dozum", "🔥 Dözümlülük, arıqlamaq"]];
+const profilDuzdur = p => !!p && typeof p === "object" && !Array.isArray(p) && (p.alet === null || typeof p.alet === "object" && !Array.isArray(p.alet));
+function loadProfil() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PROFIL));
+    if (profilDuzdur(p)) return p;
+  } catch (e) {}
+  return null;
+}
+// Proqram üçün çatmayan alətlər
+function eksikAlet(p, profil) {
+  if (!profil || !profil.alet) return [];
+  const a = profil.alet,
+    l = p.lazim,
+    e = [];
+  if (/turnik/.test(l) && !a.turnik) e.push("turnik");
+  if (/dips aləti/.test(l) && !/yerdə də olar/.test(l) && !a.dips) e.push("dips aləti");
+  if (/lent/.test(l) && !a.lent) e.push("rezin lent");
+  if (/stul/.test(l) && !a.stul) e.push("möhkəm stul");
+  return e;
+}
+// Hərəkət ağrıyan oynağa yük salırmı. yerler: ["ciyin", "diz", ...]
+function agriyaPis(ad, yerler) {
+  const y = yeri(ad);
+  return yerler.some(k => k === "bel" ? y === "ayaq" || y === "qarin" || /Maili çəkmə|Burpee|Dağçı|Tullanma|qaçış|Stula|oturuş/i.test(ad) : k === "diz" ? y === "ayaq" || /Burpee|Dağçı|Tullanma|qaçış|Stula|oturuş/i.test(ad) : y === "itele" || y === "cek" || /Plank|L dayanma|Dağçı|Burpee/i.test(ad));
+}
+const agriAdi = yerler => AGRI_YER.filter(([k]) => yerler.includes(k)).map(x => x[1].toLocaleLowerCase("az")).join(", ");
+const gucPillesi = (ad, n) => ad === "turnik" ? n >= 10 ? 3 : n >= 6 ? 2 : n >= 3 ? 1 : 0 : n >= 12 ? 3 : n >= 8 ? 2 : n >= 4 ? 1 : 0;
+// Alətə, gücə və məqsədə uyğun əsas proqram. guc: { turnik, dips }
+function uygunProqram(profil, guc) {
+  if (!profil || !profil.alet) return "bas";
+  const T = profil.alet.turnik && guc.turnik >= 1,
+    D = profil.alet.dips && guc.dips >= 1,
+    hd = profil.hedef || "umumi";
+  const k = n => n >= 3 ? 2 : n >= 2 ? 1 : 0;
+  if (T && D) return {
+    umumi: ["bas", "orta", "guc"],
+    ezele: ["yuxari", "kutle", "guc"],
+    dozum: ["qisa", "kdovre", "doz"]
+  }[hd][k(Math.min(guc.turnik, guc.dips))];
+  if (T) return ["spy", "cindy", "cindy"][k(guc.turnik)];
+  if (D) return "dsade";
+  return !profil.sinav ? "pille" : hd === "dozum" ? "kardio" : "evde";
+}
 let sesKonteksti = null;
 function sesiHazirla() {
   // telefonlar səsə yalnız düyməyə basanda icazə verir
@@ -1403,6 +1472,11 @@ function App() {
   const [hazirAciq, setHazirAciq] = React.useState(null); // null: bağlı, "siyahi", ya da proqramın id-si
   const [hazirQrup, setHazirQrup] = React.useState("Hamısı");
   const [hazirYer, setHazirYer] = React.useState(loadHazirYer);
+  const [profil, setProfil] = React.useState(loadProfil);
+  const [forma, setForma] = React.useState(null); // doldurulan suallar
+  React.useEffect(() => {
+    if (profil) yaz(PROFIL, JSON.stringify(profil));
+  }, [profil]);
   const [merAciq, setMerAciq] = React.useState(null); // yolda açılmış mərhələ
   const [yolTam, setYolTam] = React.useState(false);
   React.useEffect(() => {
@@ -1829,8 +1903,8 @@ function App() {
     const log = {
         ...getLog(tarix)
       },
-      mi = merheleOf(p).i,
-      mer = v.yungul ? yungulMer(p, mi) : p.mer[mi],
+      mi = v.i !== undefined ? v.i : merheleOf(p).i,
+      mer = v.m || (v.yungul ? yungulMer(p, mi) : p.mer[mi]),
       ms = merDeq(p, mer) * 60000,
       vaxt = Date.now();
     if ((log.mesqler || []).some(m => m.hazir === p.id && m.tekrar)) {
@@ -1838,6 +1912,13 @@ function App() {
       return;
     } // artıq bu gün edilib
     log.mesqler = (log.mesqler || []).filter(m => m.hazir !== p.id); // başlanıb, amma edilməyib: təzələnir
+    if (v.kecid) setHazirYer(y => ({
+      ...y,
+      [p.id]: {
+        m: mi,
+        t: vaxt
+      }
+    })); // "Asan" gəlib: növbəti mərhələyə keçir
     const nisan = {
       ...(v.yungul ? {
         yungul: true
@@ -2151,6 +2232,11 @@ function App() {
       ehtiyat = null,
       nece = 0,
       sonMesq = null;
+    const enCox = {
+        turnik: 0,
+        dips: 0
+      },
+      ireli = {}; // bir dəstdə ən çox təkrar; hərəkətin ilk və son cəmi
     const sonGun = {},
       yuk = {
         ayaq: 0,
@@ -2166,30 +2252,109 @@ function App() {
         if (!(m.hazir in sonGun)) sonGun[m.hazir] = i;
       });
       const sonuncu = x => hazirTap(x.reduce((a, b) => (b.hazirVaxt || 0) >= (a.hazirVaxt || 0) ? b : a).hazir),
-        esas = l.filter(m => !m.elave);
+        esas = l.filter(m => !m.elave && (m.hazirVaxt || 0) >= (profil && profil.vaxt || 0));
       if (!son && esas.length) {
         son = sonuncu(esas);
         nece = i;
       }
       if (!ehtiyat && l.length) ehtiyat = sonuncu(l);
+      (log.mesqler || []).forEach(m => {
+        const ad = mesqAdi(m),
+          k = ad === N_TURNIK ? "turnik" : ad === N_DIPS ? "dips" : null,
+          cem = parseFloat(String(m.cemi || "").replace(",", "."));
+        if (k && !/[x×х*]/i.test(m.tekrar || "")) enCox[k] = Math.max(enCox[k], ...(String(m.tekrar || "").match(/\d+/g) || [0]).map(Number));
+        if (cem > 0 && m.hedef && !m.yungul) {
+          const x = ireli[ad] = ireli[ad] || {
+            son: cem
+          };
+          x.ilk = cem;
+          x.gun = i;
+        }
+      });
       if (i < 7) (log.mesqler || []).forEach(m => {
         const y = yeri(mesqAdi(m));
         if (y) yuk[y] += destSayi(m);
       });
     }
-    let p = son || hazirTap("bas"),
-      qeyd = son ? "Proqramının növbəti məşqi." : "Başlamaq üçün ən uyğun proqram budur.";
+    // Güc: cavablar, qeydlərdəki nəticə daha yaxşıdırsa, o
+    const al = profil && profil.alet,
+      guc = {};
+    ["turnik", "dips"].forEach(k => {
+      guc[k] = al ? Math.max(profil[k] || 0, gucPillesi(k, enCox[k])) : 1;
+    });
+    const olar = x => !eksikAlet(x, profil).length && !x.mer[merheleOf(x).i].h.some(([a]) => guc.turnik === 0 && /Pull-up|tutuşla turnik|Sinəyə qədər|muscle/i.test(a) || guc.dips === 0 && /Paralel Dips|üstündə dips/.test(a));
+    const uygun = () => {
+      let x = hazirTap(uygunProqram(profil, guc));
+      for (let n = 0; n < 6 && merheleOf(x).bit && x.sonra && olar(hazirTap(x.sonra)); n++) x = hazirTap(x.sonra);
+      return x;
+    };
+    let p = son || uygun(),
+      qeyd = son ? "Proqramının növbəti məşqi." : al ? "Alətlərinə, gücünə və məqsədinə görə sənə uyğun olanı." : "Başlamaq üçün ən uyğun proqram budur.";
     const nov = son && NOVBELI.find(x => x.includes(son.id));
     if (nov) {
-      p = hazirTap(nov[(nov.indexOf(son.id) + 1) % nov.length]);
+      p = [1, 2, 3].map(n => hazirTap(nov[(nov.indexOf(son.id) + n) % nov.length])).find(x => !eksikAlet(x, profil).length) || son;
       qeyd = "Növbə ilə: sonuncu dəfə " + son.ad + " olub.";
-    } else if (son && merheleOf(son).bit && son.sonra) {
+    } else if (son && merheleOf(son).bit && son.sonra && olar(hazirTap(son.sonra))) {
       p = hazirTap(son.sonra);
       qeyd = `"${son.ad}" bitib, bu onun davamıdır.`;
     } else if (son && son.hg === 1 && nece < 7) {
-      p = hazirTap("orta");
+      p = uygun().id === son.id ? hazirTap("evde") : uygun();
       qeyd = `"${son.ad}" həftədə bir dəfədir, ona görə bu gün başqası.`;
     }
+    const yox = eksikAlet(p, profil);
+    if (yox.length) {
+      qeyd = `"${p.ad}" üçün səndə ${yox.join(", ")} yoxdur. Alətlərinə uyğun olanı budur.`;
+      p = uygun();
+    }
+    // Oynaq ağrısı: son 3 gündəki axırıncı ağrı qeydi. Ağrıyan yerə yük düşən hərəkətlər çıxarılır.
+    const agriGun = [0, 1, 2, 3].map(n => getLog(gunEvvel(n))).find(l => l.agri),
+      oynaq = agriGun && agriGun.agri !== "Yoxdur" ? (agriGun.agriYer || []).filter(k => k !== "ezele") : [];
+    const temiz = m => ({
+      ...m,
+      h: m.h.filter(([a]) => !agriyaPis(a, oynaq))
+    });
+    const saglam = x => {
+      const m = x.mer[merheleOf(x).i],
+        n = temiz(m).h.length;
+      return n === m.h.length || n >= 2;
+    };
+    const tekrarAgri = oynaq.filter(k => Array.from({
+      length: 10
+    }, (_, n) => getLog(gunEvvel(n))).filter(l => l.agri && l.agri !== "Yoxdur" && (l.agriYer || []).includes(k)).length >= 3);
+    let evez = false,
+      mesqYoxdur = false;
+    if (oynaq.length && !saglam(p)) {
+      const x = ["ayaqp", "ayaqg", "qarin", "yuxari", "tdqarin", "dsade", "spy", "evde", "pille"].map(hazirTap).find(x => x.id !== p.id && olar(x) && saglam(x) && !merheleOf(x).bit);
+      if (x) {
+        p = x;
+        evez = true;
+        qeyd = `${agriAdi(oynaq)} ağrısı yazmısan: bu məşq ora yük salmır. Əsas proqramın dəyişmir.`;
+        qeyd = qeyd[0].toLocaleUpperCase("az") + qeyd.slice(1);
+      } else mesqYoxdur = true;
+    }
+    // Bu mərhələ neçə dəfədir ardıcıl tam alınmır
+    let zor = 0;
+    const mi = merheleOf(p).i;
+    for (let i = 1; i < 60; i++) {
+      const log = getLog(gunEvvel(i)),
+        l = (log.mesqler || []).filter(m => m.hazir === p.id && m.tekrar);
+      if (!l.length) continue;
+      if (l.some(m => m.yungul || (m.merhele || 0) !== mi || (m.hazirVaxt || 0) < ((hazirYer[p.id] || {}).t || 0)) || merheleEdilib(log, p, mi)) break;
+      zor++;
+    }
+    // Son məşqlər "Çox çətin" və ya "Asan" yazılıb
+    let cetin = 0,
+      asanIdi = false;
+    for (let i = 1, ilk = true; i < 60; i++) {
+      const log = getLog(gunEvvel(i)),
+        l = (log.mesqler || []).filter(m => m.hazir === p.id && m.tekrar);
+      if (!l.length) continue;
+      if (ilk) asanIdi = log.cetin === "Asan" && merheleEdilib(log, p, mi);
+      ilk = false;
+      if (l.some(m => m.yungul) || log.cetin !== "Çox çətin") break;
+      cetin++;
+    }
+    const agir = zor >= 2 || cetin >= 2;
 
     // Variantlar
     const list = [],
@@ -2197,40 +2362,59 @@ function App() {
       dolu = x => merheleOf(x).bit,
       var_ = id => list.some(v => v.p.id === id);
     const elave = (k, emoji, ad, x, niye, extra = {}) => {
-      if (x && (!var_(x.id) || extra.yungul)) {
-        const i = mer(x);
-        list.push({
-          k,
-          emoji,
-          ad,
-          p: x,
-          i,
-          m: p === x && extra.yungul ? yungulMer(x, i) : x.mer[i],
-          niye,
-          elave: x !== p,
-          ...extra
-        });
+      if (x && (!var_(x.id) || x === p) && (x === p || extra.sox || olar(x))) {
+        const i = mer(x),
+          v = {
+            k,
+            emoji,
+            ad,
+            p: x,
+            i,
+            m: p === x && extra.yungul ? yungulMer(x, i) : x.mer[i],
+            niye,
+            elave: x !== p || evez,
+            ...extra
+          };
+        const m = temiz(v.m);
+        if (m.h.length < v.m.h.length) {
+          if (m.h.length < 2) return;
+          v.m = m;
+          v.yungul = true;
+          v.niye += " Ağrıyan yerə yük salan hərəkətlər çıxarılıb, mərhələ dəyişmir.";
+        }
+        list.push(v);
       }
     };
     elave("esas", "⭐", "Əsas məşq", p, qeyd);
     const tam = list[0],
-      yun = yungulMer(p, tam.i),
+      yun = yungulMer(p, mi),
       fasile = sonMesq !== null && sonMesq > 7;
-    if (JSON.stringify(yun) !== JSON.stringify(tam.m)) elave("yungul", "🌿", "Yüngül olsun", p, fasile ? "Fasilədən sonra belə başlamaq yaxşıdır. Mərhələ dəyişmir." : "Həmin məşqin az dəstli forması. Mərhələ dəyişmir.", {
+    if (tam && JSON.stringify(yun) !== JSON.stringify(p.mer[tam.i])) elave("yungul", "🌿", "Yüngül olsun", p, fasile ? "Fasilədən sonra belə başlamaq yaxşıdır. Mərhələ dəyişmir." : "Həmin məşqin az dəstli forması. Mərhələ dəyişmir.", {
       yungul: true
     });
+    if (asanIdi && !oynaq.length && mi + 1 < p.mer.length) elave("irelile", "🚀", "Növbəti pillə", p, `Son məşqi "Asan" yazmısan. İstəsən, mərhələ ${mi + 2}-yə indidən keç.`, {
+      i: mi + 1,
+      m: p.mer[mi + 1],
+      kecid: true
+    });
+    if (agir && mi > 0) elave("asan", "🪜", "Bir pillə asan", p, (zor >= 2 ? `Mərhələ ${mi + 1} son ${zor} dəfə tam alınmayıb.` : "Son 2 məşqi \"Çox çətin\" yazmısan.") + ` Bir dəfə mərhələ ${mi}-i et, sonra yenə yoxla.`, {
+      i: mi - 1,
+      m: p.mer[mi - 1]
+    });
+    if (al && al.turnik && guc.turnik === 0 && !dolu(hazirTap("turnik0"))) elave("turnik", "🎯", "Turnikə hazırlıq", hazirTap("turnik0"), "Dartınmağı sıfırdan öyrədir.");
+    if (al && al.dips && guc.dips === 0 && !dolu(hazirTap("dips0"))) elave("dips", "🎯", "Dipsə hazırlıq", hazirTap("dips0"), "Dipsi sıfırdan öyrədir.");
     const kohne = (a, b) => (sonGun[b] === undefined ? 999 : sonGun[b]) - (sonGun[a] === undefined ? 999 : sonGun[a]); // çoxdan edilməyən qabağa
-    if (merDeq(p, tam.m) > 15) {
-      const x = ["qisa", "yeddi", "kardio"].filter(id => !dolu(hazirTap(id)) && hazirDeq(hazirTap(id), mer(hazirTap(id))) <= 15).sort(kohne)[0];
+    if (tam && merDeq(p, tam.m) > 15) {
+      const x = ["qisa", "yeddi", "kardio"].filter(id => !dolu(hazirTap(id)) && olar(hazirTap(id)) && hazirDeq(hazirTap(id), mer(hazirTap(id))) <= 15).sort(kohne)[0];
       elave("qisa", "⚡", "Vaxtım azdır", hazirTap(x), "Qısa, amma bütün bədəni işlədir.");
     }
     if (Object.values(yuk).some(Boolean)) {
       const az = Object.keys(YERLER).sort((a, b) => yuk[a] - yuk[b])[0],
         sec = YERLER[az][p.sev === "Asan" ? 1 : 2];
-      elave("yer", "💪", "Başqa yeri işlədim", hazirTap(sec.find(id => !dolu(hazirTap(id)) && !var_(id))), `Son 7 gündə ən az işləyən yer: ${YERLER[az][0]} (${yuk[az]} dəst).`);
+      elave("yer", "💪", "Başqa yeri işlədim", hazirTap(sec.find(id => !dolu(hazirTap(id)) && !var_(id) && olar(hazirTap(id)))), `Son 7 gündə ən az işləyən yer: ${YERLER[az][0]} (${yuk[az]} dəst).`);
     }
-    if (p.lazim !== "heç nə") elave("evde", "🏠", "Avadanlıqsız", hazirTap(["evde", "yuz", "kardio"].find(id => !dolu(hazirTap(id)) && !var_(id))), "Turnik və dips lazım deyil.");
-    const teze = s => HAZIR.filter(x => x.sev === s && !(x.id in sonGun) && !FERQLI_YOX.includes(x.id) && !var_(x.id));
+    if (p.lazim !== "heç nə" && (!al || al.turnik || al.dips)) elave("evde", "🏠", "Avadanlıqsız", hazirTap(["evde", "yuz", "kardio"].find(id => !dolu(hazirTap(id)) && !var_(id))), "Turnik və dips lazım deyil.");
+    const teze = s => HAZIR.filter(x => x.sev === s && !(x.id in sonGun) && !FERQLI_YOX.includes(x.id) && !var_(x.id) && olar(x) && saglam(x));
     const ferqli = teze(p.sev).length ? teze(p.sev) : p.sev === "Asan" ? teze("Orta") : [];
     if (ferqli.length) elave("ferqli", "🎲", "Fərqli bir şey", ferqli[(Math.floor(now.getTime() / 86400000) + ferqliSira) % ferqli.length], "Hələ etmədiyin proqram.", {
       cox: ferqli.length > 1
@@ -2241,15 +2425,35 @@ function App() {
       planGunu = PLAN_GUNLERI.includes(gunAdi(0)),
       novbeti = [1, 2, 3, 4, 5, 6, 7].find(n => PLAN_GUNLERI.includes(gunAdi(n)));
     const veziyyet = [planGunu ? "📅 Bu gün plan günündür" : `📅 Növbəti plan günün: ${novbeti === 1 ? "sabah" : gunAdi(novbeti).toLocaleLowerCase("az")}`, buHefte >= HEDEF ? `🎯 Bu həftə ${buHefte}/${HEDEF}, hədəf tutulub 🎉` : `🎯 Bu həftə ${buHefte}/${HEDEF}, ${HEDEF - buHefte} məşq qalıb`];
+    // İrəliləyiş: əsas proqramda ən çox artan hərəkət
+    const art = p.mer[mi].h.map(([a]) => [a, ireli[a]]).filter(([, x]) => x && x.son > x.ilk).sort((a, b) => b[1].son / b[1].ilk - a[1].son / a[1].ilk)[0];
+    if (art) veziyyet.push(`📈 ${qisaAd(art[0])}: ${art[1].gun} gün əvvəl ${art[1].ilk}, indi ${art[1].son}${saniyedir(art[0]) ? " san" : ""}`);
+    const oynaqMetn = oynaq.length ? (evez ? "" : `Ağrı yazmısan (${agriAdi(oynaq)}): ora yük salan hərəkətlər çıxarılıb. `) + "Hərəkət vaxtı ağrısa, dayan." : "";
     const umumi = {
       p,
       list,
       veziyyet,
-      planGunu
+      planGunu,
+      son,
+      xeber: oynaqMetn
     };
+    const hekim = tekrarAgri.length > 0 && `Son 10 gündə ən azı 3 dəfə ağrı yazmısan: ${agriAdi(tekrarAgri)}. Məşqi dayandır, həkimə göstər.`;
     if (bu.done) return {
       ...umumi,
+      xeber: hekim || oynaqMetn,
       hal: "edilib"
+    };
+    if (hekim) return {
+      ...umumi,
+      hal: "istirahet",
+      basla: "esas",
+      sebeb: hekim
+    };
+    if (mesqYoxdur || !list.length) return {
+      ...umumi,
+      list: [],
+      hal: "istirahet",
+      sebeb: `Ağrı yazmısan: ${agriAdi(oynaq)}. Uyğun məşq yoxdur, keçənə qədər dincəl.`
     };
     // İstirahət: adi proqramda dünən məşq olubsa, 5 günlükdə isə ardıcıl 5 gün olubsa
     let ard = 0;
@@ -2258,10 +2462,10 @@ function App() {
       ...umumi,
       hal: "istirahet",
       basla: "yungul",
-      sebeb: nevaxt("agri") + " əzələ ağrısını \"Çox\" yazmısan. Ağrı keçənə qədər dincəl."
+      sebeb: nevaxt("agri") + " ağrını \"Çox\" yazmısan. Ağrı keçənə qədər dincəl."
     };
     const az = enerji > 0 && enerji <= 2;
-    const xeber = [fasile && `${sonMesq} gündür məşq etməmisən: yüngül başla.`, agri === "Az" && nevaxt("agri") + " az ağrı yazmısan: yaxşıca isin, özünü zorlama.", az && nevaxt("gunEnerji") + " enerjin aşağıdır: yüngül et və ya dincəl."].filter(Boolean).join(" ");
+    const xeber = [oynaqMetn, agir && !fasile && "Bu mərhələ çətin gəlir: bu dəfə asanını et.", !son && profil && profil.sinav === 0 && /bas|yuxari|qisa|spy|dsade/.test(p.id) && "Şınav ağır gəlsə, diz üstə et.", fasile && `${sonMesq} gündür məşq etməmisən: yüngül başla.`, agri === "Az" && !oynaq.length && nevaxt("agri") + " az ağrı yazmısan: yaxşıca isin, özünü zorlama.", az && nevaxt("gunEnerji") + " enerjin aşağıdır: yüngül et və ya dincəl."].filter(Boolean).join(" ");
     if (ard >= (p.hg >= 5 ? 5 : 1)) return {
       ...umumi,
       hal: "istirahet",
@@ -2273,10 +2477,11 @@ function App() {
       ...umumi,
       hal: "mesq",
       xeber,
-      basla: fasile || az ? "yungul" : "esas"
+      basla: fasile || az ? "yungul" : agir ? mi > 0 ? "asan" : "yungul" : "esas"
     };
   };
   const teklifBagla = () => {
+    setForma(null);
     setTeklifAciq(false);
     setTeklifSec(null);
     setTeklifMesq(false);
@@ -2321,7 +2526,8 @@ function App() {
       qeydler: logs,
       proqram,
       hazir: hazirYer,
-      dinlenme: dinlenmeSec
+      dinlenme: dinlenmeSec,
+      profil
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(yedek, null, 2)], {
       type: "application/json"
@@ -2337,6 +2543,32 @@ function App() {
     yaz("idman_sonYedek", String(Date.now()));
     setBackupStatus("done");
     setTimeout(() => setBackupStatus("idle"), 2000);
+  };
+
+  // Hər şeyi silib tətbiqi ilk günkü halına qaytarır. İki dəfə soruşur, arada yedək endirir.
+  const hamisiniSifirla = () => {
+    const doludur = qeydliGun > 0 || Object.values(proqram).some(l => l.length);
+    if (!confirm(`Hər şey sıfırlansın?\n\nSilinəcək: ${qeydliGun} günlük qeyd, proqramların, mərhələlərin və cavabların.${doludur ? "\n\nOK bassan, əvvəlcə yedək faylı endiriləcək, sonra bir də soruşulacaq." : ""}`)) return;
+    if (doludur) handleBackup();
+    if (!confirm((doludur ? "Yedək faylının endiyini yoxla.\n\n" : "") + "SON SUAL: hamısı silinsin? Bunu geri qaytarmaq yalnız yedək faylı ilə mümkündür.")) return;
+    dinlenmeSec = {};
+    [DINLENME, PROFIL, "idman_sonYedek"].forEach(k => {
+      try {
+        localStorage.removeItem(k);
+      } catch (e) {}
+    }); // yalnız öz açarlarımız
+    setLogs({});
+    setProqram({});
+    setHazirYer({});
+    setProfil(null);
+    setSonYedek(0);
+    setRestEnd(null);
+    setSetDuzelt(null);
+    setYazAciq({});
+    setFerqliSira(0);
+    teklifBagla();
+    setSelTarix(null);
+    window.scrollTo(0, 0);
   };
   const handleRestore = e => {
     const file = e.target.files && e.target.files[0];
@@ -2361,6 +2593,7 @@ function App() {
           dinlenmeSec = data.dinlenme;
           yaz(DINLENME, JSON.stringify(dinlenmeSec));
         }
+        if (data.tip === "idman_yedek" && profilDuzdur(data.profil)) setProfil(data.profil);
         if (data.tip === "idman_yedek") setHazirYer(hazirYerDuzdur(data.hazir) ? data.hazir : {});
         alert("✅ Məlumatlar bərpa olundu");
       } catch (err) {
@@ -2378,7 +2611,8 @@ function App() {
       let t = "";
       if (l.enerji) t += `${pre}⚡ Enerji: ${l.enerji}/5\n`;
       if (l.ruhhal) t += `${pre}😊 Ruh halı: ${l.ruhhal}\n`;
-      if (l.agri) t += `${pre}💪 Ağrı: ${l.agri}\n`;
+      if (l.cetin) t += `${pre}🎚️ Məşq: ${l.cetin}\n`;
+      if (l.agri) t += `${pre}💪 Ağrı: ${l.agri}${l.agriYer ? " (" + agriAdi(l.agriYer) + ")" : ""}\n`;
       if (l.idmanQeyd) t += `${pre}📝 ${l.idmanQeyd}\n`;
       return t;
     };
@@ -2462,6 +2696,18 @@ function App() {
       ...selLog
     };
     if (yeni[key] === v) delete yeni[key];else yeni[key] = v;
+    if (key === "agri" && (!yeni.agri || yeni.agri === "Yoxdur")) delete yeni.agriYer;
+    updateLog(selTarix, yeni);
+  };
+  const agriYerSec = k => {
+    // bir neçə yer ola bilər; "sadəcə əzələ" tək seçilir
+    const ev = selLog.agriYer || [],
+      l = ev.includes(k) ? ev.filter(x => x !== k) : k === "ezele" ? [k] : [...ev.filter(x => x !== "ezele"), k],
+      yeni = {
+        ...selLog,
+        agriYer: l
+      };
+    if (!l.length) delete yeni.agriYer;
     updateLog(selTarix, yeni);
   };
   const silmeIzahi = (...acarlar) => acarlar.some(k => selLog[k]) && /*#__PURE__*/React.createElement("div", {
@@ -2735,6 +2981,167 @@ function App() {
       })
     }, "Davam edirəm")));
   };
+  // "Bu gün nə edim?" ilk dəfə açılanda suallar; sonra "Mənim məlumatım" ilə dəyişilir
+  const profilFormasi = son => {
+    const f = forma || {
+      alet: {
+        stul: true
+      },
+      hedef: "umumi",
+      ...(profil && profil.alet ? profil : {}),
+      yeni: false
+    };
+    const qur = x => setForma({
+      ...f,
+      ...x
+    });
+    const sual = metn_ => /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 14,
+        fontWeight: "bold",
+        margin: "12px 0 6px"
+      }
+    }, metn_);
+    const sira = {
+      display: "flex",
+      flexWrap: "wrap",
+      gap: 6
+    };
+    const secim = (on, fn, metn_, extra) => /*#__PURE__*/React.createElement("button", {
+      key: metn_,
+      onClick: fn,
+      "aria-pressed": on,
+      style: chip(on, {
+        padding: "10px 12px",
+        fontSize: 13,
+        ...extra
+      })
+    }, metn_);
+    const guc_ = k => /*#__PURE__*/React.createElement("div", {
+      style: sira
+    }, GUC[k].map((t, i) => secim(f[k] === i, () => qur({
+      [k]: i
+    }), t, {
+      flex: 1
+    })));
+    const hazirdir = (!f.alet.turnik || f.turnik !== undefined) && (!f.alet.dips || f.dips !== undefined) && f.sinav !== undefined;
+    const saxla = () => {
+      const {
+          yeni,
+          ...q
+        } = f,
+        d = {
+          ...q,
+          vaxt: son && !yeni ? profil && profil.vaxt || 0 : Date.now()
+        };
+      if (!d.alet.turnik) delete d.turnik;
+      if (!d.alet.dips) delete d.dips;
+      // Güclü olan sıfırdan başlamasın
+      const id = uygunProqram(d, {
+          turnik: d.turnik || 0,
+          dips: d.dips || 0
+        }),
+        m = id === "dsade" ? [0, 0, 3, 4][d.dips] : id === "evde" && d.sinav === 2 ? 2 : 0;
+      if (m && (!son || yeni) && merheleOf(hazirTap(id)).i < m) setHazirYer(y => ({
+        ...y,
+        [id]: {
+          m,
+          t: Date.now()
+        }
+      }));
+      setProfil(d);
+      setForma(null);
+      setTeklifSec(null);
+    };
+    return /*#__PURE__*/React.createElement("div", {
+      style: {
+        ...box,
+        borderColor: c.accent,
+        padding: 12,
+        marginBottom: 10
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center"
+      }
+    }, /*#__PURE__*/React.createElement("b", {
+      style: {
+        fontSize: 16
+      }
+    }, "Sənə uyğun təklif üçün"), /*#__PURE__*/React.createElement("button", {
+      onClick: teklifBagla,
+      "aria-label": "Təklifi bağla",
+      style: {
+        background: "none",
+        border: "none",
+        color: c.muted,
+        fontSize: 20,
+        cursor: "pointer"
+      }
+    }, "✕")), sual("Evdə nələr var?"), /*#__PURE__*/React.createElement("div", {
+      style: sira
+    }, ALETLER.map(([k, ad]) => secim(!!f.alet[k], () => qur({
+      alet: {
+        ...f.alet,
+        [k]: !f.alet[k]
+      }
+    }), (f.alet[k] ? "✓ " : "") + ad))), /*#__PURE__*/React.createElement("div", {
+      style: {
+        fontSize: 12,
+        color: c.muted,
+        marginTop: 6
+      }
+    }, "Yoxdursa, seçmə."), f.alet.turnik && /*#__PURE__*/React.createElement(React.Fragment, null, sual("Turnikdə ardıcıl neçə dəfə dartınırsan?"), guc_("turnik")), f.alet.dips && /*#__PURE__*/React.createElement(React.Fragment, null, sual("Ardıcıl neçə dips edirsən?"), guc_("dips")), sual("Ardıcıl neçə şınav edirsən?"), guc_("sinav"), sual("Məqsədin nədir?"), /*#__PURE__*/React.createElement("div", {
+      style: sira
+    }, HEDEFLER.map(([k, ad]) => secim(f.hedef === k, () => qur({
+      hedef: k
+    }), ad, {
+      width: "100%",
+      textAlign: "left"
+    }))), son && /*#__PURE__*/React.createElement(React.Fragment, null, sual("Proqramın"), /*#__PURE__*/React.createElement("div", {
+      style: sira
+    }, secim(!f.yeni, () => qur({
+      yeni: false
+    }), "Davam: " + son.ad, {
+      width: "100%",
+      textAlign: "left"
+    }), secim(f.yeni, () => qur({
+      yeni: true
+    }), "Cavablarıma uyğun olanı seç", {
+      width: "100%",
+      textAlign: "left"
+    }))), /*#__PURE__*/React.createElement("button", {
+      onClick: saxla,
+      disabled: !hazirdir,
+      style: chip(hazirdir, {
+        width: "100%",
+        padding: "13px 0",
+        fontSize: 14,
+        marginTop: 14
+      })
+    }, hazirdir ? "Yadda saxla" : "Bütün suallara cavab ver"), !profil && /*#__PURE__*/React.createElement("button", {
+      onClick: () => {
+        setProfil({
+          alet: null,
+          vaxt: 0
+        });
+        setForma(null);
+      },
+      style: {
+        background: "none",
+        border: "none",
+        width: "100%",
+        color: c.muted,
+        fontSize: 13,
+        fontFamily: "inherit",
+        cursor: "pointer",
+        padding: "12px 0 2px",
+        textDecoration: "underline"
+      }
+    }, "Sualları keç"));
+  };
   const teklifBloku = () => {
     if (!(bugunTarix in GUN_INDEKSI)) return null;
     if (!teklifAciq) return /*#__PURE__*/React.createElement("button", {
@@ -2747,8 +3154,9 @@ function App() {
         borderRadius: 14
       })
     }, "💡 Bu gün nə edim?");
-    const t = teklif(),
-      ist = t.hal === "istirahet" && !teklifMesq;
+    const t = teklif();
+    if (forma || !profil && t.hal !== "yarimciq") return profilFormasi(t.son);
+    const ist = t.hal === "istirahet" && !teklifMesq;
     const basliq = {
       yarimciq: "Məşqin yarımçıqdır",
       edilib: "✅ Bu gün məşq etmisən",
@@ -2948,7 +3356,7 @@ function App() {
         padding: "2px 12px 10px",
         marginTop: 6
       }
-    }, icerik(t.list[0])), acilma), ist && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
+    }, t.list[0] ? icerik(t.list[0]) : null), acilma), ist && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("button", {
       onClick: teklifBagla,
       style: chip(true, boyuk)
     }, "😴 Tam istirahət"), acilma, /*#__PURE__*/React.createElement("button", {
@@ -2957,7 +3365,7 @@ function App() {
         ...boyuk,
         color: c.text
       })
-    }, "🚶 20 dəqiqə yeridim, yaz"), /*#__PURE__*/React.createElement("button", {
+    }, "🚶 20 dəqiqə yeridim, yaz"), t.list.length > 0 && /*#__PURE__*/React.createElement("button", {
       onClick: () => setTeklifMesq(true),
       style: {
         background: "none",
@@ -2981,7 +3389,26 @@ function App() {
         padding: "10px 0",
         fontSize: 13
       })
-    }, "📋 Bütün proqramlar")));
+    }, "📋 Bütün proqramlar")), t.hal !== "yarimciq" && /*#__PURE__*/React.createElement("button", {
+      onClick: () => setForma({
+        alet: {
+          stul: true
+        },
+        hedef: "umumi",
+        ...(profil.alet ? profil : {}),
+        yeni: false
+      }),
+      style: {
+        background: "none",
+        border: "none",
+        width: "100%",
+        color: c.muted,
+        fontSize: 13,
+        fontFamily: "inherit",
+        cursor: "pointer",
+        padding: "12px 0 2px"
+      }
+    }, "⚙️ Alətlərim və məqsədim"));
   };
   // İsinmə: bu günün kartında həmişə bir sətir
   const isinmeBloku = () => {
@@ -3224,7 +3651,13 @@ function App() {
           color: c.muted,
           marginTop: 3
         }
-      }, x.mer.length, " mərhələ · ", hazirDeq(x, o.i), " dəq · ", x.lazim === "heç nə" ? "avadanlıqsız" : x.lazim), x.meshur && /*#__PURE__*/React.createElement("div", {
+      }, x.mer.length, " mərhələ · ", hazirDeq(x, o.i), " dəq · ", x.lazim === "heç nə" ? "avadanlıqsız" : x.lazim), eksikAlet(x, profil).length > 0 && /*#__PURE__*/React.createElement("div", {
+        style: {
+          fontSize: 12,
+          color: c.danger,
+          marginTop: 2
+        }
+      }, "səndə yoxdur: ", eksikAlet(x, profil).join(", ")), x.meshur && /*#__PURE__*/React.createElement("div", {
         style: {
           fontSize: 11,
           color: c.plan,
@@ -3541,7 +3974,7 @@ function App() {
   // Günün kartında mərhələnin vəziyyəti
   const merheleMetni = (p, mi, bitib) => {
     const bas_ = `Mərhələ ${mi + 1}/${p.mer.length}`;
-    if (selLog.mesqler.some(m => m.hazir === p.id && m.yungul)) return bas_ + " · 🌿 yüngül məşq, mərhələ dəyişmir";
+    if (selLog.mesqler.some(m => m.hazir === p.id && m.yungul)) return bas_ + " · 🌿 yüngül forma, mərhələ dəyişmir";
     if (!merheleEdilib(selLog, p, mi)) return bitib ? bas_ + " · hədəf tam alınmadı, növbəti dəfə yenə bu mərhələ" : bas_;
     const o = merheleOf(p);
     return /*#__PURE__*/React.createElement(React.Fragment, null, bas_, " · ", /*#__PURE__*/React.createElement("b", {
@@ -4186,7 +4619,7 @@ function App() {
       marginBottom: 12,
       borderBottom: `1px solid ${c.border}`
     }
-  }, [["mesq", "Məşq", (selLog.mesqler || []).length], ["qiymet", "Dəyərləndirmə", selLog.enerji || selLog.ruhhal || selLog.agri || selLog.idmanQeyd], ["gunluk", "Günlük", selLog.gunEnerji || selLog.gunRuhhal || selLog.gunluk]].map(([k, l, dolu]) => /*#__PURE__*/React.createElement("button", {
+  }, [["mesq", "Məşq", (selLog.mesqler || []).length], ["qiymet", "Dəyərləndirmə", selLog.cetin || selLog.enerji || selLog.ruhhal || selLog.agri || selLog.idmanQeyd], ["gunluk", "Günlük", selLog.gunEnerji || selLog.gunRuhhal || selLog.gunluk]].map(([k, l, dolu]) => /*#__PURE__*/React.createElement("button", {
     key: k,
     onClick: () => setBolme(k),
     style: {
@@ -4391,11 +4824,30 @@ function App() {
     })
   }, sn, " san")))), bolme === "qiymet" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: label
+  }, "🎚️ Məşq necə idi?"), secimSira("cetin", CETIN), /*#__PURE__*/React.createElement("div", {
+    style: label
   }, "⚡ İdman sonrası enerji"), enerjiSira("enerji"), /*#__PURE__*/React.createElement("div", {
     style: label
   }, "😊 İdman sonrası ruh halı"), secimSira("ruhhal", RUH), /*#__PURE__*/React.createElement("div", {
     style: label
-  }, "💪 Əzələ ağrısı"), secimSira("agri", AGRI), silmeIzahi("enerji", "ruhhal", "agri"), /*#__PURE__*/React.createElement("div", {
+  }, "💪 Əzələ ağrısı"), secimSira("agri", AGRI), (selLog.agri === "Az" || selLog.agri === "Çox") && /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    style: label
+  }, "📍 Harada ağrıyır?"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 6,
+      flexWrap: "wrap",
+      marginBottom: 12
+    }
+  }, AGRI_YER.map(([k, ad]) => {
+    const on = (selLog.agriYer || []).includes(k);
+    return /*#__PURE__*/React.createElement("button", {
+      key: k,
+      onClick: () => agriYerSec(k),
+      "aria-pressed": on,
+      style: chip(on)
+    }, ad);
+  }))), silmeIzahi("cetin", "enerji", "ruhhal", "agri"), /*#__PURE__*/React.createElement("div", {
     style: label
   }, "📝 İdman qeydi"), metn("idmanQeyd", "İdman necə getdi? Nə çətin gəldi?...")), bolme === "gunluk" && /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: label
@@ -4576,7 +5028,19 @@ function App() {
     style: {
       display: "none"
     }
-  })), proqramAciq && /*#__PURE__*/React.createElement("div", {
+  }), /*#__PURE__*/React.createElement("button", {
+    onClick: hamisiniSifirla,
+    style: {
+      background: "none",
+      border: "none",
+      width: "100%",
+      color: c.danger,
+      fontSize: 13,
+      fontFamily: "inherit",
+      cursor: "pointer",
+      padding: "18px 0 8px"
+    }
+  }, "🗑️ Hamısını sıfırla")), proqramAciq && /*#__PURE__*/React.createElement("div", {
     style: {
       position: "fixed",
       inset: 0,
